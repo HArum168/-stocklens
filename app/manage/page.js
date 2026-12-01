@@ -1,0 +1,184 @@
+'use client';
+import { useEffect, useState, useCallback } from 'react';
+import AppShell, { useSession } from '@/components/AppShell';
+import Modal from '@/components/Modal';
+import { useApp } from '@/components/Providers';
+import { supabase } from '@/lib/supabase';
+
+const EMPTY_C = { symbol: '', company_name: '', exchange: '', sector: '', currency: 'USD' };
+const EMPTY_A = { company_id: '', condition_type: 'price_above', threshold_value: '', is_active: true };
+
+function Companies({ isAdmin }) {
+  const { t } = useApp();
+  const [rows, setRows] = useState([]);
+  const [form, setForm] = useState(null);
+  const [err, setErr] = useState('');
+
+  const load = useCallback(async () => {
+    const { data, error } = await supabase.from('companies').select('*').order('company_id');
+    if (error) setErr(error.message); else setRows(data);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function save(e) {
+    e.preventDefault(); setErr('');
+    const payload = { symbol: form.symbol.trim().toUpperCase(), company_name: form.company_name, exchange: form.exchange || null, sector: form.sector || null, currency: form.currency || 'USD' };
+    const q = form.company_id
+      ? supabase.from('companies').update(payload).eq('company_id', form.company_id)
+      : supabase.from('companies').insert(payload);
+    const { error } = await q;
+    if (error) { setErr(error.message); return; }
+    setForm(null); load();
+  }
+  async function remove(r) {
+    if (!confirm(`${t('confirmDelete')} ${r.symbol}`)) return;
+    const { error } = await supabase.from('companies').delete().eq('company_id', r.company_id);
+    if (error) setErr(error.message); else load();
+  }
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+
+  return (
+    <div className="card">
+      <div className="toolbar">
+        {isAdmin ? <button className="btn" onClick={() => setForm({ ...EMPTY_C })}>+ {t('add')}</button> : <span className="muted">{t('adminOnly')}</span>}
+      </div>
+      {err && <div className="err">{err}</div>}
+      <div className="tbl-wrap" style={{ marginTop: 10 }}>
+        <table className="tbl">
+          <thead><tr><th>{t('symbol')}</th><th>{t('name')}</th><th>{t('exchange')}</th><th>{t('sector')}</th><th>{t('currency')}</th>{isAdmin && <th>{t('actions')}</th>}</tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.company_id}>
+                <td>{r.symbol}</td><td>{r.company_name}</td><td>{r.exchange}</td><td>{r.sector}</td><td>{r.currency}</td>
+                {isAdmin && <td>
+                  <button className="btn ghost small" onClick={() => setForm({ ...r })}>{t('edit')}</button>{' '}
+                  <button className="btn danger small" onClick={() => remove(r)}>{t('del')}</button>
+                </td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {form && (
+        <Modal title={form.company_id ? t('edit') : t('add')} onClose={() => setForm(null)}>
+          <form onSubmit={save}>
+            <label className="field">{t('symbol')} (Yahoo: AAPL, PTT.BK)<input className="input" required value={form.symbol} onChange={set('symbol')} /></label>
+            <label className="field">{t('name')}<input className="input" required value={form.company_name} onChange={set('company_name')} /></label>
+            <label className="field">{t('exchange')}<input className="input" value={form.exchange || ''} onChange={set('exchange')} /></label>
+            <label className="field">{t('sector')}<input className="input" value={form.sector || ''} onChange={set('sector')} /></label>
+            <label className="field">{t('currency')}<input className="input" value={form.currency || ''} onChange={set('currency')} /></label>
+            {err && <div className="err">{err}</div>}
+            <div className="toolbar" style={{ justifyContent: 'flex-end' }}>
+              <button type="button" className="btn ghost" onClick={() => setForm(null)}>{t('cancel')}</button>
+              <button className="btn">{t('save')}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function Alerts() {
+  const { t } = useApp();
+  const { profile } = useSession();
+  const [rows, setRows] = useState([]);
+  const [companies, setCompanies] = useState([]);
+  const [form, setForm] = useState(null);
+  const [err, setErr] = useState('');
+  const label = { price_above: t('priceAbove'), price_below: t('priceBelow'), pct_change: t('pctChange') };
+
+  const load = useCallback(async () => {
+    const a = await supabase.from('alerts').select('alert_id,company_id,condition_type,threshold_value,is_active,companies(symbol)').order('alert_id');
+    if (a.error) setErr(a.error.message); else setRows(a.data);
+    const c = await supabase.from('companies').select('company_id,symbol').order('symbol');
+    setCompanies(c.data || []);
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  async function save(e) {
+    e.preventDefault(); setErr('');
+    const payload = { company_id: Number(form.company_id), condition_type: form.condition_type, threshold_value: Number(form.threshold_value), is_active: form.is_active };
+    const q = form.alert_id
+      ? supabase.from('alerts').update(payload).eq('alert_id', form.alert_id)
+      : supabase.from('alerts').insert({ ...payload, user_id: profile.user_id });
+    const { error } = await q;
+    if (error) { setErr(error.message); return; }
+    setForm(null); load();
+  }
+  async function remove(r) {
+    if (!confirm(t('confirmDelete'))) return;
+    const { error } = await supabase.from('alerts').delete().eq('alert_id', r.alert_id);
+    if (error) setErr(error.message); else load();
+  }
+
+  return (
+    <div className="card">
+      <button className="btn" disabled={!profile} onClick={() => setForm({ ...EMPTY_A, company_id: companies[0]?.company_id ?? '' })}>+ {t('add')}</button>
+      {err && <div className="err">{err}</div>}
+      <div className="tbl-wrap" style={{ marginTop: 10 }}>
+        <table className="tbl">
+          <thead><tr><th>{t('stock')}</th><th>{t('condition')}</th><th className="num">{t('threshold')}</th><th>{t('active')}</th><th>{t('actions')}</th></tr></thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.alert_id}>
+                <td>{r.companies?.symbol}</td><td>{label[r.condition_type]}</td><td className="num">{r.threshold_value}</td><td>{r.is_active ? '✓' : '—'}</td>
+                <td>
+                  <button className="btn ghost small" onClick={() => setForm({ ...r })}>{t('edit')}</button>{' '}
+                  <button className="btn danger small" onClick={() => remove(r)}>{t('del')}</button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {form && (
+        <Modal title={form.alert_id ? t('edit') : t('add')} onClose={() => setForm(null)}>
+          <form onSubmit={save}>
+            <label className="field">{t('stock')}
+              <select className="input" value={form.company_id} onChange={(e) => setForm({ ...form, company_id: e.target.value })}>
+                {companies.map((c) => <option key={c.company_id} value={c.company_id}>{c.symbol}</option>)}
+              </select>
+            </label>
+            <label className="field">{t('condition')}
+              <select className="input" value={form.condition_type} onChange={(e) => setForm({ ...form, condition_type: e.target.value })}>
+                {Object.entries(label).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            <label className="field">{t('threshold')}
+              <input className="input" type="number" step="any" required value={form.threshold_value} onChange={(e) => setForm({ ...form, threshold_value: e.target.value })} />
+            </label>
+            <label className="field" style={{ flexDirection: 'row', gap: 8 }}>
+              <input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> {t('active')}
+            </label>
+            {err && <div className="err">{err}</div>}
+            <div className="toolbar" style={{ justifyContent: 'flex-end' }}>
+              <button type="button" className="btn ghost" onClick={() => setForm(null)}>{t('cancel')}</button>
+              <button className="btn">{t('save')}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+function ManageInner() {
+  const { t } = useApp();
+  const { profile } = useSession();
+  const [tab, setTab] = useState('companies');
+  return (
+    <>
+      <div className="tabs">
+        <button className={`tab ${tab === 'companies' ? 'active' : ''}`} onClick={() => setTab('companies')}>{t('companies')}</button>
+        <button className={`tab ${tab === 'alerts' ? 'active' : ''}`} onClick={() => setTab('alerts')}>{t('alerts')}</button>
+      </div>
+      {tab === 'companies' ? <Companies isAdmin={profile?.role === 'admin'} /> : <Alerts />}
+    </>
+  );
+}
+
+export default function ManagePage() {
+  const { t } = useApp();
+  return <AppShell title={t('manage')}><ManageInner /></AppShell>;
+}
