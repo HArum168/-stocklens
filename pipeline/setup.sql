@@ -34,7 +34,7 @@ CREATE TABLE public.companies (
   sector        TEXT,
   currency      TEXT NOT NULL DEFAULT 'USD',
   asset_type    TEXT NOT NULL DEFAULT 'stock' CHECK (asset_type IN ('stock', 'gold', 'forex')),
-  source_symbol TEXT,                          -- สัญลักษณ์ของ Twelve Data ถ้าต่างจาก symbol
+  source_symbol TEXT,                          -- หน้าจัดการข้อมูลอ่านช่องนี้ ตัวดึงราคาไม่ใช้
   is_active     BOOLEAN NOT NULL DEFAULT TRUE,
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -346,30 +346,18 @@ CREATE POLICY own_read ON public.chat_logs FOR SELECT TO authenticated USING (us
 CREATE POLICY own_insert ON public.chat_logs FOR INSERT TO authenticated WITH CHECK (user_id = (SELECT public.current_user_id()));
 
 -- ---------- รายการเริ่มต้น ----------
-INSERT INTO public.data_sources (source_name) VALUES ('Twelve Data');
+INSERT INTO public.data_sources (source_name) VALUES ('Twelve Data'), ('iTick');
 
--- [เดา] = โค้ดในเว็บไม่ได้ระบุไว้ แก้หรือลบบรรทัดได้ก่อนรัน
-INSERT INTO public.companies (symbol, company_name, exchange, sector, currency, asset_type, source_symbol) VALUES
-  ('AAPL',      'Apple Inc.',                        'NASDAQ', 'Technology',             'USD', 'stock', NULL),
-  ('MSFT',      'Microsoft Corporation',             'NASDAQ', 'Technology',             'USD', 'stock', NULL),  -- [เดา]
-  ('GOOGL',     'Alphabet Inc.',                     'NASDAQ', 'Communication Services', 'USD', 'stock', NULL),  -- [เดา]
-  ('AMZN',      'Amazon.com, Inc.',                  'NASDAQ', 'Consumer Cyclical',      'USD', 'stock', NULL),  -- [เดา]
-  ('NVDA',      'NVIDIA Corporation',                'NASDAQ', 'Technology',             'USD', 'stock', NULL),  -- [เดา]
-  ('PTT.BK',    'PTT Public Company Limited',        'SET',    'Energy',                 'THB', 'stock', NULL),
-  ('CPALL.BK',  'CP ALL Public Company Limited',     'SET',    'Consumer Defensive',     'THB', 'stock', NULL),
-  ('AOT.BK',    'Airports of Thailand PCL',          'SET',    'Industrials',            'THB', 'stock', NULL),  -- [เดา]
-  ('ADVANC.BK', 'Advanced Info Service PCL',         'SET',    'Communication Services', 'THB', 'stock', NULL),  -- [เดา]
-  ('KBANK.BK',  'Kasikornbank PCL',                  'SET',    'Financial Services',     'THB', 'stock', NULL),  -- [เดา]
+INSERT INTO public.companies (symbol, company_name, exchange, sector, currency, asset_type) VALUES
   -- ทองคำ spot ดอลลาร์ต่อออนซ์ (ไม่ใช่ราคาทองไทยต่อบาท)
-  ('GOLD',      'Gold spot (USD/oz)',                'SPOT',   'Gold',                   'USD', 'gold',  'XAU/USD'),
-  -- 7 คู่เงินหลัก และเงินบาท [เดา]
-  ('EURUSD',    'Euro / US Dollar',                  'FOREX',  'Forex',                  'USD', 'forex', NULL),
-  ('GBPUSD',    'British Pound / US Dollar',         'FOREX',  'Forex',                  'USD', 'forex', NULL),
-  ('USDJPY',    'US Dollar / Japanese Yen',          'FOREX',  'Forex',                  'JPY', 'forex', NULL),
-  ('USDCHF',    'US Dollar / Swiss Franc',           'FOREX',  'Forex',                  'CHF', 'forex', NULL),
-  ('AUDUSD',    'Australian Dollar / US Dollar',     'FOREX',  'Forex',                  'USD', 'forex', NULL),
-  ('USDCAD',    'US Dollar / Canadian Dollar',       'FOREX',  'Forex',                  'CAD', 'forex', NULL),
-  ('NZDUSD',    'New Zealand Dollar / US Dollar',    'FOREX',  'Forex',                  'USD', 'forex', NULL),
-  ('USDTHB',    'US Dollar / Thai Baht',             'FOREX',  'Forex',                  'THB', 'forex', NULL);
+  ('GOLD',   'Gold spot (USD/oz)',             'SPOT',  'Gold',  'USD', 'gold'),
+  ('EURUSD', 'Euro / US Dollar',               'FOREX', 'Forex', 'USD', 'forex'),
+  ('GBPUSD', 'British Pound / US Dollar',      'FOREX', 'Forex', 'USD', 'forex'),
+  ('USDJPY', 'US Dollar / Japanese Yen',       'FOREX', 'Forex', 'JPY', 'forex'),
+  ('USDCHF', 'US Dollar / Swiss Franc',        'FOREX', 'Forex', 'CHF', 'forex'),
+  ('AUDUSD', 'Australian Dollar / US Dollar',  'FOREX', 'Forex', 'USD', 'forex'),
+  ('USDCAD', 'US Dollar / Canadian Dollar',    'FOREX', 'Forex', 'CAD', 'forex'),
+  ('NZDUSD', 'New Zealand Dollar / US Dollar', 'FOREX', 'Forex', 'USD', 'forex'),
+  ('USDTHB', 'US Dollar / Thai Baht',          'FOREX', 'Forex', 'THB', 'forex');
 
 COMMIT;

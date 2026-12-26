@@ -1,98 +1,96 @@
-"""ดึงราคารายวันของหุ้น ทองคำ และคู่เงินจาก Twelve Data ลง Supabase
+"""ดึงราคารายวันของทองคำ (iTick) และคู่เงิน (Twelve Data) ลง Supabase
 
-    python pipeline/fetch_prices.py                          ดึงทุกตัวที่ is_active แล้วบันทึกลงฐานข้อมูล
-    python pipeline/fetch_prices.py --try AAPL PTT.BK EURUSD   ลองดึงแล้วพิมพ์ผล ไม่แตะฐานข้อมูล
+    python pipeline/fetch_prices.py                          ดึงทองคำและคู่เงินที่ is_active แล้วบันทึกลงฐานข้อมูล
+    python pipeline/fetch_prices.py --try GOLD EURUSD          ลองดึงแล้วพิมพ์ผล ไม่แตะฐานข้อมูล
 
 รันซ้ำได้ ราคาเดิมจะถูกเขียนทับ ไม่ซ้ำแถว
 """
 import argparse
 import os
-import re
 import sys
 import time as clock
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import requests
 from dotenv import load_dotenv
 
-SOURCE_NAME = "Twelve Data"
-API_URL = "https://api.twelvedata.com/time_series"
 HISTORY_DAYS = 730  # 2 ปี: หน้าเว็บโหลดกราฟได้ไม่เกิน 1,000 แถวต่อตัว
-
-# แท่งของวันนี้ยังไม่จบจนกว่าจะเลยเวลานี้ (เวลาท้องถิ่นของตลาด) ก่อนหน้านั้นจะไม่บันทึก
-SETTLES = {
-    "NASDAQ": (ZoneInfo("America/New_York"), time(16, 30)),
-    "SET": (ZoneInfo("Asia/Bangkok"), time(17, 30)),
-}
-# ทองคำ คู่เงิน และตลาดที่ไม่รู้จัก: จบเมื่อขึ้นวันใหม่ตามเวลา UTC
-DEFAULT_SETTLE = (timezone.utc, None)
-
-
-def last_finished_day(exchange, now):
-    """วันล่าสุดที่แท่งราคารายวันจบแล้วของตลาดนั้น"""
-    tz, settle = SETTLES.get((exchange or "").upper(), DEFAULT_SETTLE)
-    local = now.astimezone(tz)
-    finished_today = settle is not None and local.time() >= settle
-    return local.date() if finished_today else local.date() - timedelta(days=1)
-
-
-def source_query(symbol):
-    """แปลงสัญลักษณ์ในเว็บเป็นพารามิเตอร์ของ Twelve Data"""
-    if symbol.endswith(".BK"):
-        return {"symbol": symbol[:-3], "mic_code": "XBKK"}
-    if "/" in symbol:
-        return {"symbol": symbol}
-    if re.fullmatch(r"[A-Z]{6}", symbol):  # คู่เงิน เช่น EURUSD (หุ้นสหรัฐฯ มีไม่เกิน 5 ตัวอักษร)
-        return {"symbol": f"{symbol[:3]}/{symbol[3:]}"}
-    return {"symbol": symbol, "country": "United States"}
+TWELVE_URL = "https://api.twelvedata.com/time_series"
+ITICK_URL = "https://api.itick.org/forex/kline"
 
 
 def number(value):
     return None if value in (None, "") else float(value)
 
 
-def to_rows(values, last_day):
-    """แปลงคำตอบของ Twelve Data เป็นแถวของ price_raw"""
+def to_rows(bars, last_day):
+    """แปลงแท่งราคา [{day, open, high, low, close}] เป็นแถวของ price_raw"""
     rows = {}
-    for v in values:
-        day = date.fromisoformat(v["datetime"][:10])
-        # คู่เงินมีแท่งวันเสาร์-อาทิตย์ ทั้งที่ตลาดปิดเกือบทั้งวัน จึงข้าม
-        if day > last_day or day.weekday() >= 5:
+    for b in bars:
+        # มีแท่งวันเสาร์-อาทิตย์ ทั้งที่ตลาดปิดเกือบทั้งวัน จึงข้าม
+        if b["day"] > last_day or b["day"].weekday() >= 5:
             continue
-        volume = number(v.get("volume"))  # ทองคำและคู่เงินไม่มีปริมาณ
-        rows[day] = {
-            "trade_date": day.isoformat(),
-            "open_price": number(v.get("open")),
-            "high_price": number(v.get("high")),
-            "low_price": number(v.get("low")),
-            "close_price": number(v.get("close")),
-            "volume": None if volume is None else int(volume),
+        rows[b["day"]] = {
+            "trade_date": b["day"].isoformat(),
+            "open_price": number(b.get("open")),
+            "high_price": number(b.get("high")),
+            "low_price": number(b.get("low")),
+            "close_price": number(b.get("close")),
+            "volume": None,  # ทองคำและคู่เงินไม่มีปริมาณซื้อขายรวมของตลาด
         }
     return [rows[d] for d in sorted(rows)]
 
 
-def fetch(symbol, start, key):
-    params = {**source_query(symbol), "interval": "1day", "start_date": start.isoformat(),
-              "order": "asc", "adjust": "splits"}
+def get_json(url, params, headers):
+    """โควตาฟรีคิดเป็นรายนาที ถ้าเกินให้รอขึ้นนาทีใหม่แล้วลองอีกครั้ง"""
     for attempt in range(3):
-        res = requests.get(API_URL, params=params, headers={"Authorization": f"apikey {key}"}, timeout=30)
+        res = requests.get(url, params=params, headers=headers, timeout=30)
         try:
             body = res.json()
         except ValueError:
-            raise RuntimeError(f"Twelve Data returned HTTP {res.status_code} without JSON") from None
-        # โควตาคิดเป็นรายนาที (แพ็กเกจฟรี 8 ครั้ง) รอให้ขึ้นนาทีใหม่แล้วลองอีกครั้ง
-        if body.get("code") == 429 and attempt < 2:
-            print("  waiting a minute for the Twelve Data request limit")
+            body = {}
+        if res.status_code != 429 and body.get("code") != 429:
+            break
+        if attempt < 2:
+            print("  waiting a minute for the request limit")
             clock.sleep(61)
-            continue
-        break
+    return res.status_code, body
+
+
+def fetch_twelve(symbol, start, key):
+    status, body = get_json(TWELVE_URL, {
+        "symbol": f"{symbol[:3]}/{symbol[3:]}", "interval": "1day",
+        "start_date": start.isoformat(), "order": "asc",
+    }, {"Authorization": f"apikey {key}"})
     if body.get("status") != "ok":
-        raise RuntimeError(f"Twelve Data {body.get('code', res.status_code)}: {body.get('message', 'unknown error')}")
-    if not body.get("values"):
-        raise RuntimeError("Twelve Data returned no rows")
-    return body["values"]
+        raise RuntimeError(f"Twelve Data {body.get('code', status)}: {body.get('message', 'unknown error')}")
+    return [{**v, "day": date.fromisoformat(v["datetime"][:10])} for v in body["values"]]
+
+
+def fetch_itick(start, key):
+    status, body = get_json(ITICK_URL, {"region": "GB", "code": "XAUUSD", "kType": "8", "limit": "500"},
+                            {"token": key, "accept": "application/json"})
+    if body.get("code") != 0:
+        raise RuntimeError(f"iTick {body.get('code', status)}: {body.get('msg', 'unknown error')}")
+    bars = [{"day": datetime.fromtimestamp(b["t"] / 1000, timezone.utc).date(),
+             "open": b["o"], "high": b["h"], "low": b["l"], "close": b["c"]} for b in body.get("data") or []]
+    return [b for b in bars if b["day"] >= start]
+
+
+# asset_type -> (ชื่อใน data_sources, ชื่อคีย์, ฟังก์ชันดึงราคา)
+SOURCES = {
+    "forex": ("Twelve Data", "TWELVE_DATA_API_KEY", fetch_twelve),
+    "gold": ("iTick", "ITICK_API_KEY", lambda symbol, start, key: fetch_itick(start, key)),
+}
+
+
+def fetch(symbol, asset_type, start):
+    _, key_name, get = SOURCES[asset_type]
+    bars = get(symbol, start, os.environ[key_name])
+    if not bars:
+        raise RuntimeError("the source returned no prices")
+    return bars
 
 
 class Database:
@@ -113,13 +111,13 @@ class Database:
 
     def instruments(self):
         return self.call("GET", "companies", params={
-            "select": "company_id,symbol,source_symbol,exchange",
-            "is_active": "eq.true", "order": "company_id"})
+            "select": "company_id,symbol,asset_type",
+            "is_active": "eq.true", "asset_type": "in.(gold,forex)", "order": "company_id"})
 
-    def start_run(self):
-        sources = self.call("GET", "data_sources", params={"select": "source_id", "source_name": f"eq.{SOURCE_NAME}"})
+    def start_run(self, source_name):
+        sources = self.call("GET", "data_sources", params={"select": "source_id", "source_name": f"eq.{source_name}"})
         if not sources:
-            raise RuntimeError(f"data_sources has no row named {SOURCE_NAME}")
+            raise RuntimeError(f"data_sources has no row named {source_name}")
         run = self.call("POST", "pipeline_runs", json={"source_id": sources[0]["source_id"]},
                         headers={"Prefer": "return=representation"})
         return run[0]["run_id"]
@@ -135,22 +133,19 @@ class Database:
             "p_company_id": company_id, "p_run_id": run_id, "p_from": start.isoformat(), "p_rows": rows})
 
 
-def run(db, key, now):
-    start = now.date() - timedelta(days=HISTORY_DAYS)
-    instruments = db.instruments()
-    if not instruments:
-        raise RuntimeError("companies has no active rows")
-    run_id = db.start_run()
+def run_source(db, asset_type, items, start, last_day):
+    """ดึงทุกตัวของแหล่งข้อมูลเดียว บันทึกเป็นหนึ่งรอบใน pipeline_runs"""
+    source_name = SOURCES[asset_type][0]
+    run_id = db.start_run(source_name)
     fetched = missing = 0
     errors = []
     status = "failed"
     try:
-        for item in instruments:
+        for item in items:
             symbol = item["symbol"]
             # ตัวหนึ่งล้มเหลวไม่ทำให้ตัวอื่นหยุด และราคาเดิมของตัวนั้นยังอยู่
             try:
-                values = fetch(item["source_symbol"] or symbol, start, key)
-                rows = to_rows(values, last_finished_day(item["exchange"], now))
+                rows = to_rows(fetch(symbol, asset_type, start), last_day)
                 db.save_prices(item["company_id"], run_id, start, rows)
             except Exception as e:
                 errors.append(f"{symbol}: {e}")
@@ -159,21 +154,35 @@ def run(db, key, now):
                 fetched += len(rows)
                 missing += sum(r["close_price"] is None for r in rows)
                 print(f"  ok      {symbol}: {len(rows)} days, latest {rows[-1]['trade_date']}")
-        status = "success" if not errors else "failed" if len(errors) == len(instruments) else "partial"
+        status = "success" if not errors else "failed" if len(errors) == len(items) else "partial"
     finally:
         db.finish_run(run_id, status, fetched, missing, errors)
-    print(f"{status}: {fetched} rows, {missing} without a close, {len(errors)} of {len(instruments)} symbols failed")
+    print(f"{source_name} {status}: {fetched} rows, {len(errors)} of {len(items)} symbols failed")
     return status == "success"
 
 
-def try_symbols(symbols, key, now):
+def run(db, now):
+    start = now.date() - timedelta(days=HISTORY_DAYS)
+    last_day = now.date() - timedelta(days=1)  # แท่งของวันนี้ (UTC) ยังไม่จบ
+    instruments = db.instruments()
+    if not instruments:
+        raise RuntimeError("companies has no active gold or forex rows")
+    ok = True
+    for asset_type in SOURCES:
+        items = [i for i in instruments if i["asset_type"] == asset_type]
+        if items:
+            ok = run_source(db, asset_type, items, start, last_day) and ok
+    return ok
+
+
+def try_symbols(symbols, now):
     ok = True
     for symbol in symbols:
         try:
-            rows = to_rows(fetch(symbol, now.date() - timedelta(days=14), key), now.date())
+            bars = fetch(symbol, "gold" if symbol == "GOLD" else "forex", now.date() - timedelta(days=14))
             print(f"\n{symbol}")
-            for r in rows[-5:]:
-                print("  ", *r.values())
+            for r in to_rows(bars, now.date())[-5:]:
+                print("  ", *list(r.values())[:5])
         except Exception as e:
             ok = False
             print(f"\n{symbol}: FAILED {e}", file=sys.stderr)
@@ -181,20 +190,20 @@ def try_symbols(symbols, key, now):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Fetch daily prices from Twelve Data into Supabase")
-    parser.add_argument("--try", dest="symbols", nargs="+", metavar="SYMBOL",
+    parser = argparse.ArgumentParser(description="Fetch daily gold and forex prices into Supabase")
+    parser.add_argument("--try", dest="symbols", nargs="+", metavar="SYMBOL", type=str.upper,
                         help="fetch these symbols and print them, without using the database")
     args = parser.parse_args()
     load_dotenv(Path(__file__).with_name(".env"))
-    needed = ["TWELVE_DATA_API_KEY"] + ([] if args.symbols else ["SUPABASE_URL", "SUPABASE_SECRET_KEY"])
+    needed = ["TWELVE_DATA_API_KEY", "ITICK_API_KEY"] + ([] if args.symbols else ["SUPABASE_URL", "SUPABASE_SECRET_KEY"])
     absent = [name for name in needed if not os.environ.get(name)]
     if absent:
         sys.exit(f"Set {', '.join(absent)} in pipeline/.env (see pipeline/.env.example)")
 
-    key, now = os.environ["TWELVE_DATA_API_KEY"], datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
     if args.symbols:
-        return try_symbols(args.symbols, key, now)
-    return run(Database(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"]), key, now)
+        return try_symbols(args.symbols, now)
+    return run(Database(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"]), now)
 
 
 if __name__ == "__main__":
