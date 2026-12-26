@@ -7,7 +7,7 @@
 - **ยังไม่ได้ build และเปิดในเบราว์เซอร์จริง** (เครื่องที่พัฒนาลง npm ไม่ได้) รอบแรกที่รันอาจมีข้อผิดพลาดเล็กน้อย ให้คัดลอกข้อความ error มาส่ง จะแก้ให้
 
 ## 1) เตรียมฐานข้อมูล (Supabase SQL Editor)
-1. รัน `web_migration.sql` (เพิ่มคอลัมน์ลำดับ Watchlist)
+1. ฐานข้อมูลใหม่: รัน `pipeline/setup.sql` แล้วดึงราคาตาม [pipeline/README.md](pipeline/README.md) ถ้ามีฐานข้อมูลเดิมอยู่แล้ว: รันเฉพาะ `web_migration.sql` (เพิ่มคอลัมน์ลำดับ Watchlist)
 2. สมัครสมาชิกในเว็บ 1 ครั้ง แล้วตั้งตัวเองเป็น admin:
    `UPDATE public.users SET role = 'admin' WHERE email = 'อีเมลของคุณ';`
 3. (ทางเลือก) Authentication > Providers > Email ปิด "Confirm email" ถ้าไม่ต้องการยืนยันอีเมลระหว่างทดสอบ
