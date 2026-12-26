@@ -80,7 +80,7 @@ function Companies({ isAdmin }) {
                   {ASSET_TYPES.map((k) => <option key={k} value={k}>{t(k)}</option>)}
                 </select>
               </label>
-              <label className="field">{t('sourceSymbol')} (GC=F, EURUSD=X)<input className="input" value={form.source_symbol || ''} onChange={set('source_symbol')} /></label>
+              <label className="field">{t('sourceSymbol')} (XAU/USD)<input className="input" value={form.source_symbol || ''} onChange={set('source_symbol')} /></label>
             </>}
             <label className="field">{t('name')}<input className="input" required value={form.company_name} onChange={set('company_name')} /></label>
             <label className="field">{t('exchange')}<input className="input" value={form.exchange || ''} onChange={set('exchange')} /></label>
