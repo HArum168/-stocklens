@@ -21,6 +21,7 @@ from dotenv import load_dotenv
 SOURCE_NAME = "Yahoo Finance"
 HISTORY_DAYS = 730  # 2 ปี: หน้าเว็บโหลดกราฟได้ไม่เกิน 1,000 แถวต่อตัว
 PAUSE_SECONDS = 1
+yf.config.debug.hide_exceptions = False  # ให้ yfinance แจ้ง error แทนการคืนตารางว่าง
 
 # แท่งของวันนี้ยังไม่จบจนกว่าจะเลยเวลานี้ (เวลาท้องถิ่นของตลาด) ก่อนหน้านั้นจะไม่บันทึก
 # None = จบเมื่อขึ้นวันใหม่
@@ -51,7 +52,8 @@ def to_rows(frame, last_day, has_volume=True):
     rows = {}
     for stamp, r in frame.iterrows():
         day = stamp.date()
-        if day > last_day:
+        # Yahoo ส่งราคาล่าสุดของคู่เงินเป็นแท่งวันเสาร์-อาทิตย์ ทั้งที่ตลาดปิด
+        if day > last_day or day.weekday() >= 5:
             continue
         volume = number(r["Volume"]) if has_volume else None
         rows[day] = {
@@ -70,7 +72,7 @@ def fetch(source_symbol, start):
     # keepna=True: เก็บวันที่ราคาหาย เพื่อนับในสรุปข้อมูลขาดหาย
     frame = yf.Ticker(source_symbol).history(
         start=start.isoformat(), interval="1d", auto_adjust=False,
-        actions=False, keepna=True, raise_errors=True, timeout=30,
+        actions=False, keepna=True, timeout=30,
     )
     if frame.empty:
         raise RuntimeError("Yahoo returned no rows")
