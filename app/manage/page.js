@@ -4,10 +4,10 @@ import AppShell, { useSession } from '@/components/AppShell';
 import Modal from '@/components/Modal';
 import { useApp } from '@/components/Providers';
 import AssetFilter, { AssetBadge } from '@/components/AssetFilter';
-import { ASSET_TYPES, assetType, displaySymbol } from '@/lib/assets';
+import { SHOWN_TYPES, assetType, displaySymbol, isShown } from '@/lib/assets';
 import { supabase } from '@/lib/supabase';
 
-const EMPTY_C = { symbol: '', company_name: '', exchange: '', sector: '', currency: 'USD', asset_type: 'stock', source_symbol: '' };
+const EMPTY_C = { symbol: '', company_name: '', exchange: '', sector: '', currency: 'USD', asset_type: 'forex', source_symbol: '' };
 const EMPTY_A = { company_id: '', condition_type: 'price_above', threshold_value: '', is_active: true };
 
 function Companies({ isAdmin }) {
@@ -21,7 +21,7 @@ function Companies({ isAdmin }) {
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('companies').select('*').order('company_id');
-    if (error) setErr(error.message); else setRows(data);
+    if (error) setErr(error.message); else setRows(data.filter(isShown));
     const probe = await supabase.from('companies').select('asset_type,source_symbol').limit(1);
     setHasType(!probe.error);
   }, []);
@@ -30,7 +30,8 @@ function Companies({ isAdmin }) {
   async function save(e) {
     e.preventDefault(); setErr('');
     const payload = { symbol: form.symbol.trim().toUpperCase(), company_name: form.company_name, exchange: form.exchange || null, sector: form.sector || null, currency: form.currency || 'USD' };
-    if (hasType) { payload.asset_type = form.asset_type || 'stock'; payload.source_symbol = form.source_symbol?.trim() || null; }
+    if (hasType) { payload.asset_type = form.asset_type; payload.source_symbol = form.source_symbol?.trim() || null; }
+    if (!isShown(payload)) { setErr(t('goldForexOnly')); return; }
     const q = form.company_id
       ? supabase.from('companies').update(payload).eq('company_id', form.company_id)
       : supabase.from('companies').insert(payload);
@@ -72,12 +73,12 @@ function Companies({ isAdmin }) {
       {form && (
         <Modal title={form.company_id ? t('edit') : t('add')} onClose={() => setForm(null)}>
           <form onSubmit={save}>
-            <label className="field">{t('symbol')} (AAPL, PTT.BK, GOLD, EURUSD)<input className="input" required value={form.symbol} onChange={set('symbol')} />
+            <label className="field">{t('symbol')} (GOLD, EURUSD)<input className="input" required value={form.symbol} onChange={set('symbol')} />
             </label>
             {hasType && <>
               <label className="field">{t('assetType')}
-                <select className="input" value={form.asset_type || 'stock'} onChange={set('asset_type')}>
-                  {ASSET_TYPES.map((k) => <option key={k} value={k}>{t(k)}</option>)}
+                <select className="input" value={form.asset_type} onChange={set('asset_type')}>
+                  {SHOWN_TYPES.map((k) => <option key={k} value={k}>{t(k)}</option>)}
                 </select>
               </label>
               <label className="field">{t('sourceSymbol')} (XAU/USD)<input className="input" value={form.source_symbol || ''} onChange={set('source_symbol')} /></label>
@@ -109,9 +110,9 @@ function Alerts() {
 
   const load = useCallback(async () => {
     const a = await supabase.from('alerts').select('alert_id,company_id,condition_type,threshold_value,is_active,companies(*)').order('alert_id');
-    if (a.error) setErr(a.error.message); else setRows(a.data);
+    if (a.error) setErr(a.error.message); else setRows(a.data.filter((r) => isShown(r.companies)));
     const c = await supabase.from('companies').select('*').order('symbol');
-    setCompanies(c.data || []);
+    setCompanies((c.data || []).filter(isShown));
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -156,7 +157,7 @@ function Alerts() {
           <form onSubmit={save}>
             <label className="field">{t('symbol')}
               <select className="input" value={form.company_id} onChange={(e) => setForm({ ...form, company_id: e.target.value })}>
-                {ASSET_TYPES.map((k) => {
+                {SHOWN_TYPES.map((k) => {
                   const group = companies.filter((c) => assetType(c) === k);
                   return group.length > 0 && (
                     <optgroup key={k} label={t(k)}>

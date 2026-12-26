@@ -1,8 +1,8 @@
 'use client';
 import { useApp } from '@/components/Providers';
-import { ASSET_TYPES, assetType } from '@/lib/assets';
+import { SHOWN_TYPES, assetType } from '@/lib/assets';
 
-const ICON = { stock: '🏢', gold: '🥇', forex: '💱' };
+const ICON = { gold: '🥇', forex: '💱' };
 
 export function AssetBadge({ asset }) {
   const { t } = useApp();
@@ -16,7 +16,7 @@ export default function AssetFilter({ assets, value, onChange }) {
   const count = (k) => (k === 'all' ? assets.length : assets.filter((a) => assetType(a) === k).length);
   return (
     <div className="tabs" role="group" aria-label={t('assetType')}>
-      {['all', ...ASSET_TYPES].map((k) => (
+      {['all', ...SHOWN_TYPES].map((k) => (
         <button key={k} type="button" aria-pressed={value === k} className={`tab ${value === k ? 'active' : ''}`} onClick={() => onChange(k)}>
           {ICON[k] ? `${ICON[k]} ` : ''}{t(k)} ({count(k)})
         </button>

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import { useApp } from '@/components/Providers';
 import AssetFilter, { AssetBadge } from '@/components/AssetFilter';
-import { assetType } from '@/lib/assets';
+import { assetType, isShown } from '@/lib/assets';
 import { supabase } from '@/lib/supabase';
 
 const VIEWS = ['v_latest_prices', 'v_daily_returns', 'v_volatility_30d', 'v_calendar_gaps', 'v_imputation_summary', 'v_missing_data_summary', 'v_pipeline_health'];
@@ -22,26 +22,27 @@ function ViewsInner() {
   const { t } = useApp();
   const [view, setView] = useState(VIEWS[0]);
   const [type, setType] = useState('all');
-  const [companies, setCompanies] = useState([]);
+  const [companies, setCompanies] = useState(null);
   const [rows, setRows] = useState([]);
   const [err, setErr] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
 
   const perAsset = SYMBOL_VIEWS.has(view);
-  const bySym = Object.fromEntries(companies.map((c) => [c.symbol, c]));
+  const bySym = Object.fromEntries((companies || []).map((c) => [c.symbol, c]));
 
   useEffect(() => {
     supabase.from('companies').select('*').order('company_id').then(({ data, error }) => {
-      if (error) setErr(error.message); else setCompanies(data);
+      if (error) { setErr(error.message); setLoading(false); } else setCompanies(data.filter(isShown));
     });
   }, []);
 
   // กรองที่ฐานข้อมูล ไม่ใช่หลังดึงมาแล้ว เพื่อไม่ให้แถวของประเภทที่เลือกถูกตัดด้วยเพดาน 500 แถว
   useEffect(() => {
+    if (!companies) return;
     let alive = true;
     setLoading(true); setErr('');
     let q = supabase.from(view).select('*');
-    if (perAsset && type !== 'all') q = q.in('symbol', companies.filter((c) => assetType(c) === type).map((c) => c.symbol));
+    if (perAsset) q = q.in('symbol', companies.filter((c) => type === 'all' || assetType(c) === type).map((c) => c.symbol));
     q.limit(500).then(({ data, error }) => {
       if (!alive) return;
       if (error) { setErr(error.message); setRows([]); } else setRows(data);
@@ -71,7 +72,8 @@ function ViewsInner() {
           <button className="btn ghost small" disabled={!rows.length} onClick={exportCsv}>{t('exportCsv')}</button>
         </span>
       </div>
-      {perAsset && <div style={{ marginTop: 10 }}><AssetFilter assets={companies} value={type} onChange={setType} /></div>}
+      {perAsset && <div style={{ marginTop: 10 }}><AssetFilter assets={companies || []} value={type} onChange={setType} /></div>}
+      {view === 'v_imputation_summary' && <div className="muted" style={{ marginTop: 10 }}>{t('includesStocks')}</div>}
       {err && <div className="err">{err}</div>}
       {loading ? <div className="muted" style={{ marginTop: 10 }}>{t('loading')}</div> : (
         <div className="tbl-wrap" style={{ marginTop: 10 }}>
