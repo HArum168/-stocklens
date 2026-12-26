@@ -18,8 +18,9 @@
 | Vercel > Settings > Environment Variables แล้ว Redeploy | `TWELVE_DATA_API_KEY`, `ITICK_API_KEY` |
 | ไฟล์ `pipeline/.env` ในเครื่อง | สองคีย์ข้างต้น และ `SUPABASE_URL`, `SUPABASE_SECRET_KEY` |
 
-## 2) ตั้งค่าฐานข้อมูล
-`setup.sql` ใช้กับโปรเจกต์ Supabase ที่ยังว่างเท่านั้น ถ้ามีตารางของ StockLens อยู่แล้วสคริปต์จะหยุดโดยไม่แก้อะไร
+## 2) อัปเกรดฐานข้อมูล (ครั้งเดียว)
+คัดลอก `upgrade.sql` ทั้งไฟล์ไปรันใน Supabase > SQL Editor ข้อมูลหุ้นเดิมยังอยู่ครบ ถ้ามีข้อผิดพลาดจะไม่เปลี่ยนอะไร และรันซ้ำได้
+ผลลัพธ์ต้องมี 3 แถว: forex 8 ตัว, gold 1 ตัว และ stock เท่าจำนวนหุ้นเดิม
 
 ## 3) ติดตั้ง (Python 3.10 ขึ้นไป)
 รันจากโฟลเดอร์หลักของโปรเจกต์ (Windows ใช้ `pipeline\.venv\Scripts\activate` และ `copy`)

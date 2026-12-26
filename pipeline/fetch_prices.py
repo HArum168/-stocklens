@@ -37,7 +37,6 @@ def to_rows(bars, last_day):
             "high_price": number(b.get("high")),
             "low_price": number(b.get("low")),
             "close_price": number(b.get("close")),
-            "volume": None,  # ทองคำและคู่เงินไม่มีปริมาณซื้อขายรวมของตลาด
         }
     return [rows[d] for d in sorted(rows)]
 
@@ -118,23 +117,23 @@ class Database:
         sources = self.call("GET", "data_sources", params={"select": "source_id", "source_name": f"eq.{source_name}"})
         if not sources:
             raise RuntimeError(f"data_sources has no row named {source_name}")
-        run = self.call("POST", "pipeline_runs", json={"source_id": sources[0]["source_id"]},
+        run = self.call("POST", "ingestion_runs", json={"source_id": sources[0]["source_id"]},
                         headers={"Prefer": "return=representation"})
         return run[0]["run_id"]
 
     def finish_run(self, run_id, status, fetched, missing, errors):
-        self.call("PATCH", "pipeline_runs", params={"run_id": f"eq.{run_id}"}, json={
+        self.call("PATCH", "ingestion_runs", params={"run_id": f"eq.{run_id}"}, json={
             "status": status, "rows_fetched": fetched, "rows_missing": missing,
             "run_finished_at": datetime.now(timezone.utc).isoformat(),
-            "error_message": "\n".join(errors)[:4000] or None})
+            "notes": "\n".join(errors)[:4000] or None})
 
-    def save_prices(self, company_id, run_id, start, rows):
+    def save_prices(self, company_id, run_id, rows):
         return self.call("POST", "rpc/save_prices", json={
-            "p_company_id": company_id, "p_run_id": run_id, "p_from": start.isoformat(), "p_rows": rows})
+            "p_company_id": company_id, "p_run_id": run_id, "p_rows": rows})
 
 
 def run_source(db, asset_type, items, start, last_day):
-    """ดึงทุกตัวของแหล่งข้อมูลเดียว บันทึกเป็นหนึ่งรอบใน pipeline_runs"""
+    """ดึงทุกตัวของแหล่งข้อมูลเดียว บันทึกเป็นหนึ่งรอบใน ingestion_runs"""
     source_name = SOURCES[asset_type][0]
     run_id = db.start_run(source_name)
     fetched = missing = 0
@@ -146,7 +145,7 @@ def run_source(db, asset_type, items, start, last_day):
             # ตัวหนึ่งล้มเหลวไม่ทำให้ตัวอื่นหยุด และราคาเดิมของตัวนั้นยังอยู่
             try:
                 rows = to_rows(fetch(symbol, asset_type, start), last_day)
-                db.save_prices(item["company_id"], run_id, start, rows)
+                db.save_prices(item["company_id"], run_id, rows)
             except Exception as e:
                 errors.append(f"{symbol}: {e}")
                 print(f"  FAILED  {symbol}: {e}", file=sys.stderr)
@@ -182,7 +181,7 @@ def try_symbols(symbols, now):
             bars = fetch(symbol, "gold" if symbol == "GOLD" else "forex", now.date() - timedelta(days=14))
             print(f"\n{symbol}")
             for r in to_rows(bars, now.date())[-5:]:
-                print("  ", *list(r.values())[:5])
+                print("  ", *r.values())
         except Exception as e:
             ok = False
             print(f"\n{symbol}: FAILED {e}", file=sys.stderr)
