@@ -98,7 +98,7 @@ export async function POST(req) {
     .slice(-10).map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }));
   if (!history.length || history[history.length - 1].role !== 'user') return Response.json({ error: 'bad request' }, { status: 400 });
 
-  const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+  const model = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
   const messages = [{ role: 'system', content: systemPrompt(lang) }, ...history];
   const sqls = [];
   let lastRows = null;
@@ -110,7 +110,7 @@ export async function POST(req) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${groqKey}` },
         body: JSON.stringify({
-          model, messages, tools: TOOLS, tool_choice: 'auto', temperature: 0.2, max_tokens: 1500,
+          model, messages, tools: TOOLS, tool_choice: 'auto', temperature: 0.2, max_completion_tokens: 1500,
           // รุ่น gpt-oss เป็นโมเดลที่ "คิดก่อนตอบ" ใช้ระดับต่ำเพื่อให้เร็วและไม่กินโควตา
           ...(model.startsWith('openai/gpt-oss') ? { reasoning_effort: 'low' } : {}),
         }),
