@@ -126,6 +126,10 @@ export async function POST(req) {
   const { data: u, error: uerr } = await sb.auth.getUser(token);
   if (uerr || !u?.user) return Response.json({ error: 'unauthorized' }, { status: 401 });
 
+  const cs = await sb.from('companies').select('*').eq('is_active', true);
+  if (cs.error) return Response.json({ error: 'chat failed', detail: cs.error.message.slice(0, 200) }, { status: 500 });
+  const allowed = cs.data.filter(isShown).map((c) => c.symbol);
+
   let body;
   try { body = await req.json(); } catch { return Response.json({ error: 'bad request' }, { status: 400 }); }
   const lang = body.lang === 'en' ? 'en' : 'th';
@@ -134,10 +138,6 @@ export async function POST(req) {
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
     .slice(-10).map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }));
   if (!history.length || history[history.length - 1].role !== 'user') return Response.json({ error: 'bad request' }, { status: 400 });
-
-  const cs = await sb.from('companies').select('*').eq('is_active', true);
-  if (cs.error) return Response.json({ error: 'chat failed', detail: cs.error.message.slice(0, 200) }, { status: 500 });
-  const allowed = cs.data.filter(isShown).map((c) => c.symbol);
 
   const model = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
   const messages = [{ role: 'system', content: systemPrompt(lang) }, ...history];
