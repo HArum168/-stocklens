@@ -2,7 +2,9 @@
 import { useState } from 'react';
 import { useApp } from '@/components/Providers';
 import Sparkline from '@/components/Sparkline';
+import { AssetBadge } from '@/components/AssetFilter';
 import { fmt } from '@/lib/analysis';
+import { displaySymbol, priceDigits } from '@/lib/assets';
 
 export default function WatchlistBar({ cards, selectedId, onSelect, onToggle, onReorder }) {
   const { t } = useApp();
@@ -33,10 +35,10 @@ export default function WatchlistBar({ cards, selectedId, onSelect, onToggle, on
             onClick={() => onSelect(c.company_id)}
           >
             <div className="wl-top">
-              <span>{c.symbol}</span>
+              <span>{displaySymbol(c)} <AssetBadge asset={c} /></span>
               <button className="star on" title="remove" onClick={(e) => { e.stopPropagation(); onToggle(c.company_id); }}>★</button>
             </div>
-            <div className="wl-price">{fmt(c.close)}</div>
+            <div className="wl-price">{fmt(c.close, priceDigits(c))}</div>
             <div className={c.pct == null ? 'muted' : c.pct >= 0 ? 'up' : 'down'} style={{ fontSize: 13 }}>
               {c.pct == null ? '-' : `${c.pct >= 0 ? '▲' : '▼'} ${fmt(Math.abs(c.pct))}%`}
             </div>

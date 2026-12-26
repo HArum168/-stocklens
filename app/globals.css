@@ -28,6 +28,7 @@ a { color: var(--accent); }
 h1 { font-size: 22px; margin: 0; } h2 { font-size: 16px; margin: 0 0 10px; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow); min-width: 0; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .muted { color: var(--muted); }
 .up { color: var(--up); } .down { color: var(--down); }
 
@@ -51,7 +52,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 
 .chip { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12px; border: 1px solid var(--line); }
 .chip.up { border-color: var(--up); color: var(--up); } .chip.down { border-color: var(--down); color: var(--down); }
-.tabs { display: flex; gap: 6px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.asset-badge { display: inline-block; padding: 1px 7px; border-radius: 999px; border: 1px solid currentColor; font-size: 11px; font-weight: 400; white-space: nowrap; opacity: .8; }
 .tab { padding: 7px 14px; border-radius: var(--radius); border: 1px solid var(--line); background: transparent; cursor: pointer; }
 .tab.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .toolbar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; justify-content: space-between; }

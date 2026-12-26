@@ -3,26 +3,34 @@ import { useEffect, useState, useCallback } from 'react';
 import AppShell, { useSession } from '@/components/AppShell';
 import Modal from '@/components/Modal';
 import { useApp } from '@/components/Providers';
+import AssetFilter, { AssetBadge } from '@/components/AssetFilter';
+import { ASSET_TYPES, assetType, displaySymbol } from '@/lib/assets';
 import { supabase } from '@/lib/supabase';
 
-const EMPTY_C = { symbol: '', company_name: '', exchange: '', sector: '', currency: 'USD' };
+const EMPTY_C = { symbol: '', company_name: '', exchange: '', sector: '', currency: 'USD', asset_type: 'stock', source_symbol: '' };
 const EMPTY_A = { company_id: '', condition_type: 'price_above', threshold_value: '', is_active: true };
 
 function Companies({ isAdmin }) {
   const { t } = useApp();
   const [rows, setRows] = useState([]);
+  const [type, setType] = useState('all');
   const [form, setForm] = useState(null);
   const [err, setErr] = useState('');
+  const [hasType, setHasType] = useState(false);   // ฐานข้อมูลรุ่นเก่าไม่มี asset_type/source_symbol
+  const shown = rows.filter((r) => type === 'all' || assetType(r) === type);
 
   const load = useCallback(async () => {
     const { data, error } = await supabase.from('companies').select('*').order('company_id');
     if (error) setErr(error.message); else setRows(data);
+    const probe = await supabase.from('companies').select('asset_type,source_symbol').limit(1);
+    setHasType(!probe.error);
   }, []);
   useEffect(() => { load(); }, [load]);
 
   async function save(e) {
     e.preventDefault(); setErr('');
     const payload = { symbol: form.symbol.trim().toUpperCase(), company_name: form.company_name, exchange: form.exchange || null, sector: form.sector || null, currency: form.currency || 'USD' };
+    if (hasType) { payload.asset_type = form.asset_type || 'stock'; payload.source_symbol = form.source_symbol?.trim() || null; }
     const q = form.company_id
       ? supabase.from('companies').update(payload).eq('company_id', form.company_id)
       : supabase.from('companies').insert(payload);
@@ -40,16 +48,17 @@ function Companies({ isAdmin }) {
   return (
     <div className="card">
       <div className="toolbar">
+        <AssetFilter assets={rows} value={type} onChange={setType} />
         {isAdmin ? <button className="btn" onClick={() => setForm({ ...EMPTY_C })}>+ {t('add')}</button> : <span className="muted">{t('adminOnly')}</span>}
       </div>
       {err && <div className="err">{err}</div>}
       <div className="tbl-wrap" style={{ marginTop: 10 }}>
         <table className="tbl">
-          <thead><tr><th>{t('symbol')}</th><th>{t('name')}</th><th>{t('exchange')}</th><th>{t('sector')}</th><th>{t('currency')}</th>{isAdmin && <th>{t('actions')}</th>}</tr></thead>
+          <thead><tr><th>{t('symbol')}</th><th>{t('assetType')}</th><th>{t('name')}</th><th>{t('exchange')}</th><th>{t('sector')}</th><th>{t('currency')}</th>{isAdmin && <th>{t('actions')}</th>}</tr></thead>
           <tbody>
-            {rows.map((r) => (
+            {shown.map((r) => (
               <tr key={r.company_id}>
-                <td>{r.symbol}</td><td>{r.company_name}</td><td>{r.exchange}</td><td>{r.sector}</td><td>{r.currency}</td>
+                <td>{r.symbol}</td><td><AssetBadge asset={r} /></td><td>{r.company_name}</td><td>{r.exchange}</td><td>{r.sector}</td><td>{r.currency}</td>
                 {isAdmin && <td>
                   <button className="btn ghost small" onClick={() => setForm({ ...r })}>{t('edit')}</button>{' '}
                   <button className="btn danger small" onClick={() => remove(r)}>{t('del')}</button>
@@ -58,11 +67,21 @@ function Companies({ isAdmin }) {
             ))}
           </tbody>
         </table>
+        {shown.length === 0 && !err && <div className="muted">{t('noAssets')}</div>}
       </div>
       {form && (
         <Modal title={form.company_id ? t('edit') : t('add')} onClose={() => setForm(null)}>
           <form onSubmit={save}>
-            <label className="field">{t('symbol')} (Yahoo: AAPL, PTT.BK)<input className="input" required value={form.symbol} onChange={set('symbol')} /></label>
+            <label className="field">{t('symbol')} (AAPL, PTT.BK, GOLD, EURUSD)<input className="input" required value={form.symbol} onChange={set('symbol')} />
+            </label>
+            {hasType && <>
+              <label className="field">{t('assetType')}
+                <select className="input" value={form.asset_type || 'stock'} onChange={set('asset_type')}>
+                  {ASSET_TYPES.map((k) => <option key={k} value={k}>{t(k)}</option>)}
+                </select>
+              </label>
+              <label className="field">{t('sourceSymbol')} (GC=F, EURUSD=X)<input className="input" value={form.source_symbol || ''} onChange={set('source_symbol')} /></label>
+            </>}
             <label className="field">{t('name')}<input className="input" required value={form.company_name} onChange={set('company_name')} /></label>
             <label className="field">{t('exchange')}<input className="input" value={form.exchange || ''} onChange={set('exchange')} /></label>
             <label className="field">{t('sector')}<input className="input" value={form.sector || ''} onChange={set('sector')} /></label>
@@ -89,9 +108,9 @@ function Alerts() {
   const label = { price_above: t('priceAbove'), price_below: t('priceBelow'), pct_change: t('pctChange') };
 
   const load = useCallback(async () => {
-    const a = await supabase.from('alerts').select('alert_id,company_id,condition_type,threshold_value,is_active,companies(symbol)').order('alert_id');
+    const a = await supabase.from('alerts').select('alert_id,company_id,condition_type,threshold_value,is_active,companies(*)').order('alert_id');
     if (a.error) setErr(a.error.message); else setRows(a.data);
-    const c = await supabase.from('companies').select('company_id,symbol').order('symbol');
+    const c = await supabase.from('companies').select('*').order('symbol');
     setCompanies(c.data || []);
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -118,11 +137,11 @@ function Alerts() {
       {err && <div className="err">{err}</div>}
       <div className="tbl-wrap" style={{ marginTop: 10 }}>
         <table className="tbl">
-          <thead><tr><th>{t('stock')}</th><th>{t('condition')}</th><th className="num">{t('threshold')}</th><th>{t('active')}</th><th>{t('actions')}</th></tr></thead>
+          <thead><tr><th>{t('symbol')}</th><th>{t('condition')}</th><th className="num">{t('threshold')}</th><th>{t('active')}</th><th>{t('actions')}</th></tr></thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.alert_id}>
-                <td>{r.companies?.symbol}</td><td>{label[r.condition_type]}</td><td className="num">{r.threshold_value}</td><td>{r.is_active ? '✓' : '—'}</td>
+                <td>{displaySymbol(r.companies)} {r.companies && <AssetBadge asset={r.companies} />}</td><td>{label[r.condition_type]}</td><td className="num">{r.threshold_value}</td><td>{r.is_active ? '✓' : '—'}</td>
                 <td>
                   <button className="btn ghost small" onClick={() => setForm({ ...r })}>{t('edit')}</button>{' '}
                   <button className="btn danger small" onClick={() => remove(r)}>{t('del')}</button>
@@ -135,9 +154,16 @@ function Alerts() {
       {form && (
         <Modal title={form.alert_id ? t('edit') : t('add')} onClose={() => setForm(null)}>
           <form onSubmit={save}>
-            <label className="field">{t('stock')}
+            <label className="field">{t('symbol')}
               <select className="input" value={form.company_id} onChange={(e) => setForm({ ...form, company_id: e.target.value })}>
-                {companies.map((c) => <option key={c.company_id} value={c.company_id}>{c.symbol}</option>)}
+                {ASSET_TYPES.map((k) => {
+                  const group = companies.filter((c) => assetType(c) === k);
+                  return group.length > 0 && (
+                    <optgroup key={k} label={t(k)}>
+                      {group.map((c) => <option key={c.company_id} value={c.company_id}>{displaySymbol(c)}</option>)}
+                    </optgroup>
+                  );
+                })}
               </select>
             </label>
             <label className="field">{t('condition')}

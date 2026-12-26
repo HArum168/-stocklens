@@ -4,7 +4,7 @@ import Providers from '@/components/Providers';
 
 const prompt = Prompt({ subsets: ['thai', 'latin'], weight: ['400', '500', '600'], display: 'swap' });
 
-export const metadata = { title: 'StockLens', description: 'Stock market data management & analytics' };
+export const metadata = { title: 'StockLens', description: 'Stock, gold and forex data management & analytics' };
 
 export default function RootLayout({ children }) {
   return (
