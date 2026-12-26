@@ -1,37 +1,33 @@
-"""ดึงราคารายวันของหุ้น ทองคำ และคู่เงินจาก Yahoo Finance ลง Supabase
+"""ดึงราคารายวันของหุ้น ทองคำ และคู่เงินจาก Twelve Data ลง Supabase
 
     python pipeline/fetch_prices.py                          ดึงทุกตัวที่ is_active แล้วบันทึกลงฐานข้อมูล
-    python pipeline/fetch_prices.py --try AAPL GC=F EURUSD=X  ลองดึงแล้วพิมพ์ผล ไม่แตะฐานข้อมูล
+    python pipeline/fetch_prices.py --try AAPL PTT.BK EURUSD   ลองดึงแล้วพิมพ์ผล ไม่แตะฐานข้อมูล
 
 รันซ้ำได้ ราคาเดิมจะถูกเขียนทับ ไม่ซ้ำแถว
 """
 import argparse
-import math
 import os
+import re
 import sys
 import time as clock
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import requests
-import yfinance as yf
 from dotenv import load_dotenv
 
-SOURCE_NAME = "Yahoo Finance"
+SOURCE_NAME = "Twelve Data"
+API_URL = "https://api.twelvedata.com/time_series"
 HISTORY_DAYS = 730  # 2 ปี: หน้าเว็บโหลดกราฟได้ไม่เกิน 1,000 แถวต่อตัว
-PAUSE_SECONDS = 1
-yf.config.debug.hide_exceptions = False  # ให้ yfinance แจ้ง error แทนการคืนตารางว่าง
 
 # แท่งของวันนี้ยังไม่จบจนกว่าจะเลยเวลานี้ (เวลาท้องถิ่นของตลาด) ก่อนหน้านั้นจะไม่บันทึก
-# None = จบเมื่อขึ้นวันใหม่
 SETTLES = {
     "NASDAQ": (ZoneInfo("America/New_York"), time(16, 30)),
     "SET": (ZoneInfo("Asia/Bangkok"), time(17, 30)),
-    "COMEX": (ZoneInfo("America/New_York"), time(17, 30)),
-    "FOREX": (ZoneInfo("Europe/London"), None),
 }
-DEFAULT_SETTLE = (ZoneInfo("America/New_York"), None)
+# ทองคำ คู่เงิน และตลาดที่ไม่รู้จัก: จบเมื่อขึ้นวันใหม่ตามเวลา UTC
+DEFAULT_SETTLE = (timezone.utc, None)
 
 
 def last_finished_day(exchange, now):
@@ -42,41 +38,61 @@ def last_finished_day(exchange, now):
     return local.date() if finished_today else local.date() - timedelta(days=1)
 
 
+def source_query(symbol):
+    """แปลงสัญลักษณ์ในเว็บเป็นพารามิเตอร์ของ Twelve Data"""
+    if symbol.endswith(".BK"):
+        return {"symbol": symbol[:-3], "mic_code": "XBKK"}
+    if "/" in symbol:
+        return {"symbol": symbol}
+    if re.fullmatch(r"[A-Z]{6}", symbol):  # คู่เงิน เช่น EURUSD (หุ้นสหรัฐฯ มีไม่เกิน 5 ตัวอักษร)
+        return {"symbol": f"{symbol[:3]}/{symbol[3:]}"}
+    return {"symbol": symbol, "country": "United States"}
+
+
 def number(value):
-    """ค่าว่าง/NaN เป็น None"""
-    return None if value is None or not math.isfinite(value) else float(value)
+    return None if value in (None, "") else float(value)
 
 
-def to_rows(frame, last_day, has_volume=True):
-    """แปลงตารางจาก yfinance เป็นแถวของ price_raw"""
+def to_rows(values, last_day):
+    """แปลงคำตอบของ Twelve Data เป็นแถวของ price_raw"""
     rows = {}
-    for stamp, r in frame.iterrows():
-        day = stamp.date()
-        # Yahoo ส่งราคาล่าสุดของคู่เงินเป็นแท่งวันเสาร์-อาทิตย์ ทั้งที่ตลาดปิด
+    for v in values:
+        day = date.fromisoformat(v["datetime"][:10])
+        # คู่เงินมีแท่งวันเสาร์-อาทิตย์ ทั้งที่ตลาดปิดเกือบทั้งวัน จึงข้าม
         if day > last_day or day.weekday() >= 5:
             continue
-        volume = number(r["Volume"]) if has_volume else None
+        volume = number(v.get("volume"))  # ทองคำและคู่เงินไม่มีปริมาณ
         rows[day] = {
             "trade_date": day.isoformat(),
-            "open_price": number(r["Open"]),
-            "high_price": number(r["High"]),
-            "low_price": number(r["Low"]),
-            "close_price": number(r["Close"]),
+            "open_price": number(v.get("open")),
+            "high_price": number(v.get("high")),
+            "low_price": number(v.get("low")),
+            "close_price": number(v.get("close")),
             "volume": None if volume is None else int(volume),
         }
     return [rows[d] for d in sorted(rows)]
 
 
-def fetch(source_symbol, start):
-    # auto_adjust=False: ราคาปิดจริง (Yahoo ปรับการแตกหุ้นให้แล้ว แต่ไม่ปรับปันผล)
-    # keepna=True: เก็บวันที่ราคาหาย เพื่อนับในสรุปข้อมูลขาดหาย
-    frame = yf.Ticker(source_symbol).history(
-        start=start.isoformat(), interval="1d", auto_adjust=False,
-        actions=False, keepna=True, timeout=30,
-    )
-    if frame.empty:
-        raise RuntimeError("Yahoo returned no rows")
-    return frame
+def fetch(symbol, start, key):
+    params = {**source_query(symbol), "interval": "1day", "start_date": start.isoformat(),
+              "order": "asc", "adjust": "splits"}
+    for attempt in range(3):
+        res = requests.get(API_URL, params=params, headers={"Authorization": f"apikey {key}"}, timeout=30)
+        try:
+            body = res.json()
+        except ValueError:
+            raise RuntimeError(f"Twelve Data returned HTTP {res.status_code} without JSON") from None
+        # โควตาคิดเป็นรายนาที (แพ็กเกจฟรี 8 ครั้ง) รอให้ขึ้นนาทีใหม่แล้วลองอีกครั้ง
+        if body.get("code") == 429 and attempt < 2:
+            print("  waiting a minute for the Twelve Data request limit")
+            clock.sleep(61)
+            continue
+        break
+    if body.get("status") != "ok":
+        raise RuntimeError(f"Twelve Data {body.get('code', res.status_code)}: {body.get('message', 'unknown error')}")
+    if not body.get("values"):
+        raise RuntimeError("Twelve Data returned no rows")
+    return body["values"]
 
 
 class Database:
@@ -97,7 +113,7 @@ class Database:
 
     def instruments(self):
         return self.call("GET", "companies", params={
-            "select": "company_id,symbol,source_symbol,exchange,asset_type",
+            "select": "company_id,symbol,source_symbol,exchange",
             "is_active": "eq.true", "order": "company_id"})
 
     def start_run(self):
@@ -119,7 +135,7 @@ class Database:
             "p_company_id": company_id, "p_run_id": run_id, "p_from": start.isoformat(), "p_rows": rows})
 
 
-def run(db, now):
+def run(db, key, now):
     start = now.date() - timedelta(days=HISTORY_DAYS)
     instruments = db.instruments()
     if not instruments:
@@ -133,8 +149,8 @@ def run(db, now):
             symbol = item["symbol"]
             # ตัวหนึ่งล้มเหลวไม่ทำให้ตัวอื่นหยุด และราคาเดิมของตัวนั้นยังอยู่
             try:
-                frame = fetch(item["source_symbol"] or symbol, start)
-                rows = to_rows(frame, last_finished_day(item["exchange"], now), item["asset_type"] != "forex")
+                values = fetch(item["source_symbol"] or symbol, start, key)
+                rows = to_rows(values, last_finished_day(item["exchange"], now))
                 db.save_prices(item["company_id"], run_id, start, rows)
             except Exception as e:
                 errors.append(f"{symbol}: {e}")
@@ -143,7 +159,6 @@ def run(db, now):
                 fetched += len(rows)
                 missing += sum(r["close_price"] is None for r in rows)
                 print(f"  ok      {symbol}: {len(rows)} days, latest {rows[-1]['trade_date']}")
-            clock.sleep(PAUSE_SECONDS)
         status = "success" if not errors else "failed" if len(errors) == len(instruments) else "partial"
     finally:
         db.finish_run(run_id, status, fetched, missing, errors)
@@ -151,12 +166,14 @@ def run(db, now):
     return status == "success"
 
 
-def try_symbols(symbols, now):
+def try_symbols(symbols, key, now):
     ok = True
     for symbol in symbols:
         try:
-            frame = fetch(symbol, now.date() - timedelta(days=14))
-            print(f"\n{symbol}\n{frame[['Open', 'High', 'Low', 'Close', 'Volume']].tail(5)}")
+            rows = to_rows(fetch(symbol, now.date() - timedelta(days=14), key), now.date())
+            print(f"\n{symbol}")
+            for r in rows[-5:]:
+                print("  ", *r.values())
         except Exception as e:
             ok = False
             print(f"\n{symbol}: FAILED {e}", file=sys.stderr)
@@ -164,19 +181,20 @@ def try_symbols(symbols, now):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Fetch daily prices from Yahoo Finance into Supabase")
+    parser = argparse.ArgumentParser(description="Fetch daily prices from Twelve Data into Supabase")
     parser.add_argument("--try", dest="symbols", nargs="+", metavar="SYMBOL",
-                        help="fetch these Yahoo symbols and print them, without using the database")
+                        help="fetch these symbols and print them, without using the database")
     args = parser.parse_args()
-    now = datetime.now(timezone.utc)
-    if args.symbols:
-        return try_symbols(args.symbols, now)
-
     load_dotenv(Path(__file__).with_name(".env"))
-    url, key = os.environ.get("SUPABASE_URL"), os.environ.get("SUPABASE_SECRET_KEY")
-    if not url or not key:
-        sys.exit("Set SUPABASE_URL and SUPABASE_SECRET_KEY in pipeline/.env (see pipeline/.env.example)")
-    return run(Database(url, key), now)
+    needed = ["TWELVE_DATA_API_KEY"] + ([] if args.symbols else ["SUPABASE_URL", "SUPABASE_SECRET_KEY"])
+    absent = [name for name in needed if not os.environ.get(name)]
+    if absent:
+        sys.exit(f"Set {', '.join(absent)} in pipeline/.env (see pipeline/.env.example)")
+
+    key, now = os.environ["TWELVE_DATA_API_KEY"], datetime.now(timezone.utc)
+    if args.symbols:
+        return try_symbols(args.symbols, key, now)
+    return run(Database(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SECRET_KEY"]), key, now)
 
 
 if __name__ == "__main__":
