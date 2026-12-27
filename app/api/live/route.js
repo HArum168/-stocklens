@@ -31,6 +31,7 @@ function reserve(provider, n) {
 async function getJson(url, headers) {
   const res = await fetch(url, { headers, cache: 'no-store', signal: AbortSignal.timeout(8000) });
   if (res.status === 429) throw fail('rate_limited');
+  if (res.status === 401) throw fail('unauthorized');
   return res.json();
 }
 
@@ -39,8 +40,20 @@ function store(symbol, fields) {
   cache.set(symbol, { symbol, ...fields, fetched_at: iso(Date.now()) });
 }
 
+// คีย์ฟรีของ iTick ใช้ api-free ส่วนคีย์แบบเสียเงินใช้ api จำโดเมนที่ใช้ได้ไว้
+const itickHosts = ['api-free.itick.org', 'api.itick.org'];
+
+async function getItick(key) {
+  const ask = () => getJson(`https://${itickHosts[0]}/forex/quote?region=GB&code=XAUUSD`, { accept: 'application/json', token: key });
+  try { return await ask(); } catch (e) {
+    if (e.reason !== 'unauthorized') throw e;
+    itickHosts.reverse();
+    return ask();
+  }
+}
+
 async function fetchGold(key) {
-  const body = await getJson('https://api.itick.org/forex/quote?region=GB&code=XAUUSD', { accept: 'application/json', token: key });
+  const body = await getItick(key);
   const d = body?.data;
   if (body?.code !== 0 || !d) {
     console.error('iTick error', body?.code, String(body?.msg).slice(0, 200));
@@ -101,8 +114,8 @@ export async function GET(req) {
     else if (!reserve(provider, want.length)) reason = 'rate_limited';
     else {
       try { Object.assign(errors, await run(key)); } catch (e) {
-        if (!e.reason) console.error('live price failed', e);
-        reason = e.reason || 'unavailable';
+        if (!e.reason || e.reason === 'unauthorized') console.error('live price failed', e);
+        reason = e.reason === 'rate_limited' ? e.reason : 'unavailable';
       }
     }
     if (reason) want.forEach((s) => { errors[s] = reason; });
