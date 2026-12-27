@@ -17,7 +17,8 @@ from dotenv import load_dotenv
 
 HISTORY_DAYS = 730  # 2 ปี: หน้าเว็บโหลดกราฟได้ไม่เกิน 1,000 แถวต่อตัว
 TWELVE_URL = "https://api.twelvedata.com/time_series"
-ITICK_URL = "https://api.itick.org/forex/kline"
+# คีย์ฟรีของ iTick ใช้โดเมนแรก คีย์แบบเสียเงินใช้โดเมนที่สอง
+ITICK_URLS = ("https://api-free.itick.org/forex/kline", "https://api.itick.org/forex/kline")
 
 
 def number(value):
@@ -68,10 +69,14 @@ def fetch_twelve(symbol, start, key):
 
 
 def fetch_itick(start, key):
-    status, body = get_json(ITICK_URL, {"region": "GB", "code": "XAUUSD", "kType": "8", "limit": "500"},
-                            {"token": key, "accept": "application/json"})
+    for url in ITICK_URLS:
+        status, body = get_json(url, {"region": "GB", "code": "XAUUSD", "kType": "8", "limit": "500"},
+                                {"token": key, "accept": "application/json"})
+        if status != 401:
+            break
     if body.get("code") != 0:
-        raise RuntimeError(f"iTick {body.get('code', status)}: {body.get('msg', 'unknown error')}")
+        message = body.get("msg") or body.get("message") or "unknown error"
+        raise RuntimeError(f"iTick {body.get('code', status)}: {message}")
     bars = [{"day": datetime.fromtimestamp(b["t"] / 1000, timezone.utc).date(),
              "open": b["o"], "high": b["h"], "low": b["l"], "close": b["c"]} for b in body.get("data") or []]
     return [b for b in bars if b["day"] >= start]
