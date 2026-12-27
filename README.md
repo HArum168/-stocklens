@@ -1,6 +1,6 @@
 # StockLens: คู่มือติดตั้งและ Deploy
 
-เว็บ Next.js 14 + Supabase + Groq (Chat) ประกอบด้วย Login/สมัครสมาชิก, Dashboard (Watchlist, กราฟเทียน, ความผันผวน, Correlation, ตารางสัญญาณ), จัดการข้อมูล (CRUD), ข้อมูลจาก View และ Chat ลอยมุมขวาล่าง
+เว็บ Next.js 16 + Supabase + Groq (Chat) ประกอบด้วย Login/สมัครสมาชิก, Dashboard (Watchlist, กราฟเทียน, ความผันผวน, Correlation, ตารางสัญญาณ), จัดการข้อมูล (CRUD), ข้อมูลจาก View และ Chat ลอยมุมขวาล่าง
 
 ## 0) สถานะการทดสอบ (อ่านก่อน)
 - ตรวจ syntax ครบทุกไฟล์ และทดสอบตรรกะ API ของ Chat (whitelist, สิทธิ์, การกันคำสั่งแปลกปลอม) ด้วยตัวจำลองแล้ว
@@ -13,7 +13,7 @@
 3. (ทางเลือก) Authentication > Providers > Email ปิด "Confirm email" ถ้าไม่ต้องการยืนยันอีเมลระหว่างทดสอบ
 
 ## 2) รันในเครื่อง
-ต้องติดตั้ง Node.js 20 ขึ้นไป
+ต้องติดตั้ง Node.js 20.9 ขึ้นไป
 ```
 npm install
 copy .env.example .env.local      (Mac/Linux: cp .env.example .env.local)
