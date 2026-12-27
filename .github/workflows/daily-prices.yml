@@ -1,0 +1,33 @@
+# ดึงราคารายวันของทองคำและคู่เงินลง Supabase
+name: Daily prices
+
+on:
+  schedule:
+    # 00:17 UTC (07:17 เวลาไทย) อังคาร-เสาร์ = หลังจบวันจันทร์-ศุกร์ตามเวลา UTC
+    - cron: "17 0 * * 2-6"
+  workflow_dispatch: # ปุ่ม Run workflow สำหรับรันเอง
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-prices
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r pipeline/requirements.txt
+      - run: python -u pipeline/fetch_prices.py
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          TWELVE_DATA_API_KEY: ${{ secrets.TWELVE_DATA_API_KEY }}
+          ITICK_API_KEY: ${{ secrets.ITICK_API_KEY }}
